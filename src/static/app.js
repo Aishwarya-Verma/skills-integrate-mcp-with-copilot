@@ -3,6 +3,24 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const loginButton = document.getElementById("login-button");
+  const logoutButton = document.getElementById("logout-button");
+  const loginDialog = document.getElementById("login-dialog");
+  const loginForm = document.getElementById("login-form");
+  const loginPrompt = document.getElementById("login-prompt");
+  const authStatus = document.getElementById("auth-status");
+  const accessToken = () => localStorage.getItem("teacherToken");
+
+  function updateAuthControls() {
+    const loggedIn = Boolean(accessToken());
+    loginButton.classList.toggle("hidden", loggedIn);
+    logoutButton.classList.toggle("hidden", !loggedIn);
+    signupForm.classList.toggle("hidden", !loggedIn);
+    loginPrompt.classList.toggle("hidden", loggedIn);
+    authStatus.textContent = loggedIn
+      ? `Logged in as ${localStorage.getItem("teacherUsername")}`
+      : "Students can view activities";
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -30,7 +48,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${accessToken() ? `<button class="delete-btn" data-activity="${name}" data-email="${email}">Remove</button>` : ""}</li>`
                   )
                   .join("")}
               </ul>
@@ -80,6 +98,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
+          headers: { Authorization: `Bearer ${accessToken()}` },
         }
       );
 
@@ -124,6 +143,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/signup?email=${encodeURIComponent(email)}`,
         {
           method: "POST",
+          headers: { Authorization: `Bearer ${accessToken()}` },
         }
       );
 
@@ -155,6 +175,52 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  loginButton.addEventListener("click", () => loginDialog.showModal());
+  document.getElementById("cancel-login").addEventListener("click", () => loginDialog.close());
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const response = await fetch("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("username").value,
+        password: document.getElementById("password").value,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      showMessage(result.detail || "Unable to log in.", "error");
+      return;
+    }
+    localStorage.setItem("teacherToken", result.access_token);
+    localStorage.setItem("teacherUsername", result.username);
+    loginForm.reset();
+    loginDialog.close();
+    updateAuthControls();
+    fetchActivities();
+    showMessage("Teacher login successful.", "success");
+  });
+
+  logoutButton.addEventListener("click", async () => {
+    await fetch("/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken()}` },
+    });
+    localStorage.removeItem("teacherToken");
+    localStorage.removeItem("teacherUsername");
+    updateAuthControls();
+    fetchActivities();
+    showMessage("Logged out.", "success");
+  });
+
+  function showMessage(text, className) {
+    messageDiv.textContent = text;
+    messageDiv.className = className;
+    setTimeout(() => messageDiv.classList.add("hidden"), 5000);
+  }
+
   // Initialize app
+  updateAuthControls();
   fetchActivities();
 });
